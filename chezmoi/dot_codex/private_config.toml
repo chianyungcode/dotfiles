@@ -39,7 +39,13 @@ model_reasoning_effort = "xhigh"
 [projects."/Users/chianyung/.local/share/chezmoi"]
   trust_level = "trusted"
 
+[projects."/Users/chianyung/Code/Personal/OpenSource/Horizon"]
+  trust_level = "trusted"
+
 [projects."/Users/chianyung/Code/Personal/Projects/Backend/allweezy-backend"]
+  trust_level = "trusted"
+
+[projects."/Users/chianyung/Code/Personal/Projects/my-kits"]
   trust_level = "trusted"
 
 [tui]
