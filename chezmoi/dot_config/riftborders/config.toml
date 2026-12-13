@@ -1,0 +1,8 @@
+color = "#FF9808"
+inactive_color = "#00000000"
+width = 3
+corner_radius = "auto"       # or a radius in points
+placement = "outside"        # inside, center, outside
+order = "below"              # above, below
+exclude_apps = []            # bundle IDs
+suppress_maximized = false
