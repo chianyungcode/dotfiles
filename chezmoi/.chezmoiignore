@@ -59,8 +59,9 @@ Library/Application Support/Leader Key
 {{- $is_ci := ne (env "CI") "" -}}
 {{- $skip_encrypted := or (not .encrypted_files.enabled) $is_ci -}}
 {{ if or (ne .secrets.provider "onepassword") $is_ci }}
-# This environment file requires 1Password credentials.
+# These targets require 1Password credentials.
 .config/hermes/.env
+.gemini/config/mcp_config.json
 {{ end }}
 {{ if $skip_encrypted }}
 # .chezmoiignore matches target paths, so source attributes like `encrypted_`
@@ -80,6 +81,7 @@ Library/Application Support/Leader Key
 .agents
 .codex
 .claude
+.gemini
 .config/espanso/match/ai.yaml
 .config/espanso/match/email.yaml
 .config/espanso/match/macos.yaml

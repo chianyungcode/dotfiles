@@ -1,0 +1,49 @@
+{{- $context7 := "" -}}
+{{- $exa := "" -}}
+{{- $tavily := "" -}}
+{{- $ticktick := "" -}}
+{{- if eq .secrets.provider "onepassword" -}}
+{{-   $context7 = onepasswordRead .secrets.ai.mcp.context7_apikey | trim -}}
+{{-   $exa = onepasswordRead .secrets.ai.mcp.exa_apikey | trim -}}
+{{-   $tavily = onepasswordRead .secrets.ai.mcp.tavily_apikey | trim -}}
+{{-   $ticktick = onepasswordRead .secrets.ai.mcp.ticktick_apikey | trim -}}
+{{- end -}}
+{
+  "mcpServers": {
+    "capacities": {
+      "serverUrl": "https://api.capacities.io/mcp"
+    },
+    "context7": {
+      "serverUrl": "https://mcp.context7.com/mcp"{{ if $context7 }},
+      "headers": {
+        "Authorization": {{ printf "Bearer %s" $context7 | toJson }}
+      }{{ end }}
+    },
+    "deepwiki": {
+      "serverUrl": "https://mcp.deepwiki.com/mcp",
+      "disabled": true
+    },
+    "exa": {
+      "serverUrl": "https://mcp.exa.ai/mcp"{{ if $exa }},
+      "headers": {
+        "Authorization": {{ printf "Bearer %s" $exa | toJson }}
+      }{{ end }}
+    },
+    "linear": {
+      "serverUrl": "https://mcp.linear.app/mcp"
+    },
+    "tavily": {
+      "serverUrl": "https://mcp.tavily.com/mcp"{{ if $tavily }},
+      "headers": {
+        "Authorization": {{ printf "Bearer %s" $tavily | toJson }}
+      }{{ end }},
+      "disabled": true
+    },
+    "ticktick": {
+      "serverUrl": "https://mcp.ticktick.com"{{ if $ticktick }},
+      "headers": {
+        "Authorization": {{ printf "Bearer %s" $ticktick | toJson }}
+      }{{ end }}
+    }
+  }
+}

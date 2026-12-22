@@ -12,7 +12,6 @@
         <string>/Users/chianyung/.config/kanata/row-staggered.kbd</string>
         <string>--port</string>
         <string>10000</string>
-        <string>--debug</string>
     </array>
 
     <key>RunAtLoad</key>

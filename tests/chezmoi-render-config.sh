@@ -273,7 +273,62 @@ ci_ignore=$(CI=1 chezmoi -S "$source_dir" -c "$server_config_file" \
 	execute-template --override-data-file "$server_data" \
 	--file "$source_dir/.chezmoiignore")
 printf '%s\n' "$ci_ignore" | rg -q '^\.codex$'
+printf '%s\n' "$ci_ignore" | rg -q '^\.gemini$'
+printf '%s\n' "$ci_ignore" | rg -q '^\.gemini/config/mcp_config\.json$'
 printf '%s\n' "$ci_ignore" | rg -q '^\.config/fish/env.d/030-secrets-age.fish$'
+
+workstation_ignore=$(chezmoi -S "$source_dir" -c "$workstation_config_file" \
+	execute-template --override-data-file "$workstation_data" \
+	--file "$source_dir/.chezmoiignore")
+printf '%s\n' "$workstation_ignore" | rg -q '^\.gemini/config/mcp_config\.json$'
+
+mcp_fake_bin="$tmp_dir/mcp-fake-bin"
+mkdir -p "$mcp_fake_bin"
+cat >"$mcp_fake_bin/op" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${1:-}" == "--version" ]]; then
+	printf '2.30.0\n'
+elif [[ "${1:-}" == "signin" && "${2:-}" == "--raw" ]]; then
+	printf 'test-session\n'
+elif [[ "${1:-}" == "read" ]] ||
+	[[ "${1:-}" == "--session" && "${3:-}" == "read" ]]; then
+	printf 'stub-token\n'
+else
+	exit 64
+fi
+STUB
+chmod +x "$mcp_fake_bin/op"
+mcp_data="$tmp_dir/mcp.json"
+jq '.secrets.provider = "onepassword"' "$workstation_data" >"$mcp_data"
+mcp_config="$tmp_dir/mcp_config.json"
+PATH="$mcp_fake_bin:$PATH" chezmoi -S "$source_dir" -c "$workstation_config_file" \
+	execute-template --override-data-file "$mcp_data" \
+	--file "$source_dir/dot_gemini/config/private_mcp_config.json.tmpl" >"$mcp_config"
+jq -e '
+	.mcpServers.capacities == {"serverUrl": "https://api.capacities.io/mcp"}
+	and .mcpServers.linear == {"serverUrl": "https://mcp.linear.app/mcp"}
+	and .mcpServers.deepwiki == {"serverUrl": "https://mcp.deepwiki.com/mcp", "disabled": true}
+	and .mcpServers.context7.headers.Authorization == "Bearer stub-token"
+	and .mcpServers.exa.headers.Authorization == "Bearer stub-token"
+	and .mcpServers.ticktick.headers.Authorization == "Bearer stub-token"
+	and .mcpServers.tavily.headers.Authorization == "Bearer stub-token"
+	and .mcpServers.tavily.disabled == true
+' "$mcp_config" >/dev/null
+
+jq -e '
+	.model == "Gemini 4 Neon (Medium)"
+	and .notifications == true
+	and .usageIndicators == ["context", "quota", "reset"]
+	and (.trustedWorkspaces | index("/Users/chianyung/.local/share/chezmoi") != null)
+' "$source_dir/dot_gemini/antigravity-cli/private_settings.json" >/dev/null
+
+zed_settings=$(chezmoi -S "$source_dir" -c "$workstation_config_file" \
+	execute-template --override-data-file "$workstation_data" \
+	--file "$source_dir/dot_config/zed/private_settings.json.tmpl")
+printf '%s\n' "$zed_settings" | rg -Fq '"Antigravity":'
+printf '%s\n' "$zed_settings" | rg -Fq '"command": "agy"'
 
 server_git=$(chezmoi -S "$source_dir" -c "$server_config_file" \
 	execute-template --override-data-file "$server_data" \
