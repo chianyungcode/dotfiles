@@ -4,6 +4,9 @@ PLUGIN_DIR="$CONFIG_DIR/plugins"
 
 # shellcheck source=colors.sh
 source "${CONFIG_DIR}/colors.sh"
+# Set the first frame from the same sample as subsequent wallpaper updates.
+initial_palette=$("${PLUGIN_DIR}/wallpaper.sh" --initial) || initial_palette=fallback
+glass_palette "${initial_palette:-fallback}"
 
 ##### Frameless Bar #####
 # The local #892 build raises itself only while the macOS menu is hidden.
@@ -135,6 +138,7 @@ sketchybar --add item network right \
   --set network \
     update_freq=2 updates=on \
     icon.font="Paper Mono:Medium:10.5" label.font="Paper Mono:Medium:10.5" \
+    icon.color="${STATUS_ICON}" \
     icon.width=0 icon.padding_left=11 icon.y_offset=6 \
     label.width=92 label.padding_left=11 label.y_offset=-6 \
     icon="↓    — KB/s" label="↑    — KB/s" \
@@ -181,6 +185,12 @@ sketchybar --add event music_changed com.apple.Music.playerInfo \
     background.border_width=1 \
     background.corner_radius=15 \
     background.height=30
+
+# Confirm a changed palette on the next one-second tick.
+sketchybar --add item wallpaper right \
+  --set wallpaper drawing=off updates=on update_freq=1 \
+    script="${PLUGIN_DIR}/wallpaper.sh" \
+  --subscribe wallpaper space_change display_change system_woke
 
 ##### Initial Update #####
 sketchybar --update
