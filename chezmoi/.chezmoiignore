@@ -12,6 +12,8 @@ Library
 .config/nix
 .config/aerospace
 .config/borders
+.config/riftborders
+.config/sketchybar
 {{ end }}
 
 # Rex is macOS-only and configured only on personal machines.
@@ -38,6 +40,8 @@ Library
 .config/kitty
 .config/launchpallete
 .config/rift
+.config/riftborders
+.config/sketchybar
 .config/wezterm
 Library/Application Support/Leader Key
 {{ end }}

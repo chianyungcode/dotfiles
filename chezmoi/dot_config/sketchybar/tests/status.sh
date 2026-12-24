@@ -13,14 +13,17 @@ for item in clock battery volume media; do
 done
 [[ ${config} == *"icon=󰅐"* ]]
 [[ ${config} == *"--add item battery right"*"--add item network right"*"update_freq=2"*"icon.y_offset=6"*"label.y_offset=-6"*"--add item media right"* ]]
-clock=$(
-  date() { command date -j -f '%Y-%m-%d %H:%M' '2026-12-23 16:59' "$@"; }
+clock_sample() (
+  date() { command date -j -f '%Y-%m-%d %H:%M:%S' "2026-12-23 16:59:${second:-00}" "$@"; }
   NAME=clock
   # shellcheck source=plugins/clock.sh
   source "${CONFIG_DIR}/plugins/clock.sh"
 )
-[[ ${clock} == '--set clock label=Wed, 23/12 16:59' ]]
-[[ ${config} == *"--add item media right"*"drawing=off updates=on"*"label.max_chars=17 scroll_texts=on"* ]]
+[[ $(clock_sample) == '--set clock label=Wed, 23/12 16:59 update_freq=60' ]] || exit 1
+[[ $(second=08 clock_sample) == *'update_freq=52' ]] || exit 1
+[[ $(second=59 clock_sample) == *'update_freq=1' ]] || exit 1
+[[ ${config} == *'--subscribe clock system_woke'* ]] || exit 1
+[[ ${config} == *"--add item media right"*"drawing=off updates=on"*"label.max_chars=17 scroll_texts=off"* ]]
 [[ ${config} == *"--add bracket media_pill media media.toggle media.next"* ]]
 for item in media media.toggle media.next; do
   settings=${config#*"--set ${item} "}
@@ -29,13 +32,25 @@ done
 [[ ${config} == *"--default "*"label.shadow.drawing=on"*"--set media "*"label.shadow.drawing=off"*"--subscribe media "* ]]
 [[ ${config%%--set media *} != *"label.shadow.drawing=off"* ]]
 
-[[ ${config} == *"--set media "*"update_freq=5 "*"--subscribe media system_woke"* ]]
+[[ ${config} == *"--set media "*"update_freq=30 "*"--subscribe media system_woke"* ]]
+[[ ${config} == *"--add event media_scroll "*"--subscribe media system_woke music_changed spotify_changed mouse.entered media_scroll "* ]] || exit 1
+
+# Hover and the nested trigger must bypass metadata, artwork and playback.
+hover_event() (
+  export NAME=media SENDER="$1"
+  media-control() { echo "unexpected player request" >&2; exit 1; }
+  # shellcheck source=plugins/media.sh
+  source "${CONFIG_DIR}/plugins/media.sh"
+)
+[[ $(hover_event mouse.entered) == '--set media scroll_texts=on --trigger media_scroll --set media scroll_texts=off' ]] || exit 1
+[[ -z $(hover_event media_scroll) ]] || exit 1
 
 [[ ${config} == *"icon.background.image.scale=0.5"*"icon.background.image.corner_radius=5"* ]]
 test_dir=$(mktemp -d)
 export TMPDIR="${test_dir}"
 cache="${TMPDIR}/sketchybar-media-$(id -u)"
-trap 'rm -f "${cache}/cover.png" "${cache}/state" "${cache}/lock" "${test_dir}/calls" "${test_dir}/sketchybar-network"; rmdir "${cache}" "${test_dir}"' EXIT
+net_cache="${TMPDIR}/sketchybar-network-$(id -u)"
+trap 'rm -f "${cache}/cover.png" "${cache}/state" "${cache}/lock" "${cache}/stream.lock" "${net_cache}/state" "${test_dir}/calls"; rmdir "${cache}" "${net_cache}" "${test_dir}"' EXIT
 
 # Stub the player and listener so the tests never read personal media or start a daemon.
 lockf() { :; }
@@ -43,7 +58,11 @@ media-control() {
   case "$*" in
     "get"|"get --bundle-id=com.brave.Browser")
       echo "$*" >> "${test_dir}/calls"
-      printf '%s\n' "${artwork:-null}" ;;
+      if [[ $* == "get --bundle-id=com.brave.Browser" && -n ${browser_art:-} ]]; then
+        printf '%s\n' "${browser_art}"
+      else
+        printf '%s\n' "${artwork:-null}"
+      fi ;;
     "get --no-artwork --bundle-id=com.brave.Browser")
       printf '%s\n' "${brave:-[]}" ;;
     "get --no-artwork"|"stream --no-diff --no-artwork --debounce=150")
@@ -140,6 +159,29 @@ bar=$(fixture=null render_cover)
 [[ ${bar} == *"label=Video drawing=on"*"icon.background.image=${cache}/cover.png" ]]
 [[ $(tail -1 "${test_dir}/calls") == 'get --bundle-id=com.brave.Browser' ]]
 
+# Stream and get can disagree on optional metadata for the same video.
+brave='[]'
+fixture='{"playing":true,"title":"Clip","artist":"Channel","bundleIdentifier":"com.brave.Browser","contentItemIdentifier":"session-1","album":"Videos"}'
+artwork="${fixture%?},\"artworkData\":\"${png}\"}"
+bar=$(render_cover)
+[[ ${bar} == *"icon.background.image=${cache}/cover.png"* ]] || exit 1
+count=$(wc -l < "${test_dir}/calls")
+artwork=null
+fixture='{"playing":true,"title":"Clip","artist":"Channel","bundleIdentifier":"com.brave.Browser","contentItemIdentifier":"session-2"}'
+bar=$(render_cover)
+[[ ${bar} == *"icon.background.drawing=on"* && ${bar} != *"icon=󰝚"* ]] || exit 1
+bar=$(SENDER=forced fixture='{"payload":{"playing":true,"title":"Clip","artist":"Channel","bundleIdentifier":"com.brave.Browser"}}' render_cover)
+[[ ${bar} == *"icon.background.image=${cache}/cover.png"* ]] || exit 1
+[[ $(wc -l < "${test_dir}/calls") == "${count}" ]] || exit 1
+check_media '{"playing":true,"title":"Clip","artist":"Other","bundleIdentifier":"com.brave.Browser"}' '--set media label=Clip — Other drawing=on' || exit 1
+
+# The global response lacks artwork. Only the second Brave session matches.
+browser_art='[{"playing":true,"title":"Wrong","bundleIdentifier":"com.brave.Browser","artworkData":"bad"},{"playing":true,"title":"Clip","artist":"Channel","bundleIdentifier":"com.brave.Browser","artworkData":"'"${png}"'"}]'
+bar=$(render_cover)
+[[ ${bar} == *"icon.background.image=${cache}/cover.png"* ]] || exit 1
+[[ $(tail -1 "${test_dir}/calls") == 'get --bundle-id=com.brave.Browser' ]] || exit 1
+check_media '{"playing":true,"title":"Another","bundleIdentifier":"com.brave.Browser"}' '--set media label=Another drawing=on' || exit 1
+
 check_status() {
   local NAME=$1 level=$2 expected=$3 power=${4:-Battery}
   local result
@@ -180,4 +222,10 @@ unknown='--set network icon=↓    — KB/s label=↑    — KB/s'
 [[ $(network_sample 107 0 0) == "${unknown}" ]]
 [[ $(SENDER=system_woke network_sample 109 900000 800000) == "${unknown}" ]]
 [[ $(network_sample 112 906000 830000) == '--set network icon=↓  2.0 KB/s label=↑   10 KB/s' ]]
+
+# Refuse to follow a symlinked state file inside the network cache directory.
+rm -f "${net_cache}/state"
+ln -s "${test_dir}/calls" "${net_cache}/state"
+if (network_sample 115 906000 830000) >/dev/null 2>&1; then exit 1; fi
+rm -f "${net_cache}/state"
 echo "Status checks passed"

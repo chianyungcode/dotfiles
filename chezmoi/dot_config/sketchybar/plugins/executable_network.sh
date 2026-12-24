@@ -3,7 +3,11 @@
 # Sample physical Wi-Fi and Ethernet links once each, excluding VPN tunnels.
 umask 077
 export LC_ALL=C
-state="${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}/sketchybar-network"
+cache="${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}/sketchybar-network-$(id -u)"
+mkdir -p "${cache}" || exit 1
+[[ -O ${cache} && ! -L ${cache} ]] || exit 1
+state="${cache}/state"
+[[ ! -L ${state} ]] || exit 1
 rates=$(netstat -ibn 2>/dev/null | awk -v state="${state}" -v now="$(date +%s)" '
   function rate(bytes,    value, unit) {
     value = bytes / elapsed / 1000

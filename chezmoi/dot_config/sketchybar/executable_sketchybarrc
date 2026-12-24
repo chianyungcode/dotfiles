@@ -95,7 +95,7 @@ status_icon=(
 sketchybar --add item clock right \
   --set clock \
     "${status_icon[@]}" \
-    update_freq=10 \
+    update_freq=60 \
     icon="󰅐" \
     icon.padding_left=12 \
     label.padding_right=12 \
@@ -107,6 +107,7 @@ sketchybar --add item clock right \
     background.corner_radius=15 \
     background.height=30 \
     script="$PLUGIN_DIR/clock.sh" \
+  --subscribe clock system_woke \
   --add item volume right \
   --set volume \
     "${status_icon[@]}" \
@@ -156,9 +157,10 @@ media_button=(
   padding_left=0 padding_right=0 icon.width=24 icon.align=center
   icon.padding_left=0 icon.padding_right=0 click_script="${PLUGIN_DIR}/click.sh"
 )
-# SketchyBar leaves the label shadow stationary while the title scrolls.
+# Long titles stay static between single scrolls triggered by hovering.
 sketchybar --add event music_changed com.apple.Music.playerInfo \
   --add event spotify_changed com.spotify.client.PlaybackStateChanged \
+  --add event media_scroll \
   --add item media.next right \
   --set media.next "${media_button[@]}" icon="󰒭" padding_right=4 \
   --add item media.toggle right \
@@ -166,16 +168,16 @@ sketchybar --add event music_changed com.apple.Music.playerInfo \
   --add item media right \
   --set media \
     "${status_icon[@]}" \
-    drawing=off updates=on update_freq=5 \
+    drawing=off updates=on update_freq=30 \
     click_script="${PLUGIN_DIR}/click.sh" padding_right=0 \
     icon="󰝚" icon.padding_left=12 \
     icon.background.color=0x00000000 icon.background.height=22 \
     icon.background.image.padding_left=8 icon.background.image.scale=0.5 \
     icon.background.image.corner_radius=5 icon.background.drawing=off \
-    label.padding_right=3 label.max_chars=17 scroll_texts=on \
+    label.padding_right=3 label.max_chars=17 scroll_texts=off \
     label.shadow.drawing=off \
     script="${PLUGIN_DIR}/media.sh" \
-  --subscribe media system_woke music_changed spotify_changed \
+  --subscribe media system_woke music_changed spotify_changed mouse.entered media_scroll \
   --add bracket media_pill media media.toggle media.next \
   --set media_pill drawing=off \
     blur_radius=30 \
@@ -186,10 +188,10 @@ sketchybar --add event music_changed com.apple.Music.playerInfo \
     background.corner_radius=15 \
     background.height=30
 
-# Confirm a changed palette on the next one-second tick.
+# Watch the wallpaper store. Poll only as a fallback for missed events.
 sketchybar --add item wallpaper right \
-  --set wallpaper drawing=off updates=on update_freq=1 \
-    script="${PLUGIN_DIR}/wallpaper.sh" \
+  --set wallpaper drawing=off updates=on update_freq=30 \
+    script="exec '${PLUGIN_DIR}/wallpaper.sh' --monitor" \
   --subscribe wallpaper space_change display_change system_woke
 
 ##### Initial Update #####

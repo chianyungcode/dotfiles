@@ -1,8 +1,17 @@
 #!/bin/bash
 
 export PATH="/opt/homebrew/bin:${PATH}"
+# A mouse event resets the item's update counter. Trigger one native scroll
+# now, then disable future cycles without waiting for a mouse exit event.
+case ${SENDER:-} in
+  mouse.entered)
+    sketchybar --set media scroll_texts=on --trigger media_scroll --set media scroll_texts=off
+    exit $? ;;
+  media_scroll) exit 0 ;;
+esac
+
 umask 077
-cache="${TMPDIR:-/tmp}/sketchybar-media-$(id -u)"
+cache="${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || printf /tmp)}/sketchybar-media-$(id -u)"
 
 # get returns one session, --bundle-id a list, and stream wraps it in payload.
 # Use the same selection for the label and the subsequent artwork request.
@@ -15,6 +24,9 @@ media_record() {
           (.playing == null and .playbackRate > 0))
       | .label = ([(.title | clean), (.artist | clean)] | map(select(length > 0)) | join(" — "))
       | select(.label != "");
+    # Session IDs and album metadata can change between stream and get.
+    def cover_key: [.bundleIdentifier // "", (.title // "" | clean), (.artist // "" | clean)] | @base64;
+    def sessions: if type == "array" then .[] else . end | track;
     try fromjson catch null
     | if type == "object" and has("payload") then .payload else . end
     | if . == null and (env.SENDER == "music_changed" or env.SENDER == "spotify_changed") then
@@ -23,20 +35,19 @@ media_record() {
           {playing: (.["Player State"] == "Playing"), title: .Name, artist: .Artist}
         else null end
       else . end
-    | (if type == "array" then
-         [.[] | track] | (first(.[] | select(.active)) // .[0])
-       else track end) // null
-    | ([.bundleIdentifier, .contentItemIdentifier, .label, .album] | @base64) as $key
     | if env.ART_KEY then
-        select($key == env.ART_KEY) | .artworkData | strings | select(length > 0)
-      elif . == null then ""
+        first(sessions | select(cover_key == env.ART_KEY) | .artworkData | strings | select(length > 0))
       else
+        [sessions] | (first(.[] | select(.active)) // .[0]) |
+        if . == null then "" else
         [(if .active then "playing" else "paused" end),
          (if .supportedCommands == null or
              any(.supportedCommands[]?; .id == 4 and .enabled != false)
           then "on" else "off" end),
-         (if .title == "A site is playing media" then "-" else $key end),
+         (if .bundleIdentifier == "com.brave.Browser" then "brave" else "other" end),
+         (if .title == "A site is playing media" then "-" else cover_key end),
          .label] | join("\t")
+        end
       end
   '
 }
@@ -58,8 +69,8 @@ make_cover() (
 )
 
 show_media() (
-  local playback=$1 next=$2 key=$3 label=$4 toggle="󰏤"
-  shift 4
+  local playback=$1 next=$2 key=$3 label=$4 player=$5 toggle="󰏤"
+  shift 5
   local fallback=(icon="󰝚" icon.width=dynamic icon.background.drawing=off)
   if [[ -z ${label} ]]; then
     sketchybar --set media_pill drawing=off --set media.toggle drawing=off \
@@ -86,7 +97,8 @@ show_media() (
   if [[ ${id} != "${last}" ||
         ( ${state} == missing && now -ge retry ) ||
         ( ${state} == ready && ! -s ${cache}/cover.png ) ]]; then
-    if make_cover "$@" 2>/dev/null; then
+    if make_cover "$@" 2>/dev/null ||
+       { [[ ${player} == brave && $# == 0 ]] && make_cover --bundle-id=com.brave.Browser 2>/dev/null; }; then
       state=ready
       refresh=1
     else
@@ -119,8 +131,8 @@ render_media() {
     fi
     if [[ ${previous+x} && ${previous} == "${record}" ]]; then continue; fi
     previous=${record}
-    IFS=$'\t' read -r playback next key label <<< "${record}"
-    show_media "${playback}" "${next}" "${key}" "${label}" "${source_args[@]}"
+    IFS=$'\t' read -r playback next player key label <<< "${record}"
+    show_media "${playback}" "${next}" "${key}" "${label}" "${player}" "${source_args[@]}"
   done
 }
 
@@ -129,8 +141,10 @@ if [[ ${1:-} == stream ]]; then
 else
   { media-control get --no-artwork || echo null; } | render_media
   case "${SENDER:-}" in
-    forced|system_woke|"") ;;
+    # The 30-second fallback also restarts a listener that exited.
+    forced|system_woke|routine|"") ;;
     *) exit 0 ;;
   esac
-  lockf -s -t 0 "${cache}.lock" "$0" stream </dev/null >/dev/null 2>&1 &
+  mkdir -p "${cache}" && [[ ! -L ${cache} && -O ${cache} ]] || exit 0
+  lockf -s -t 0 "${cache}/stream.lock" "$0" stream </dev/null >/dev/null 2>&1 &
 fi

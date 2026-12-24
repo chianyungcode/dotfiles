@@ -14,6 +14,22 @@ cache="${tmp}/sketchybar-wallpaper"
 mkdir "${cache}"
 trap 'rm -f "${tmp}"/{left,right,crop,dark}.png "${tmp}/probe" "${cache}"/{wallpaper,applied,sample,lock,pending}; rmdir "${cache}" "${tmp}"' EXIT
 swiftc "${root}/plugins/wallpaper.swift" -o "${tmp}/probe"
+# Two bursts of atomic replacements should produce just two callbacks.
+mkdir "${tmp}/Store"
+events=$(
+  "${tmp}/probe" --watch "${tmp}/Store" "$$" /bin/echo &
+  watcher=$!
+  sleep 0.5
+  for pass in 1 2; do
+    echo "${pass}" > "${tmp}/Store/new"
+    mv -f "${tmp}/Store/new" "${tmp}/Store/Index.plist"
+    sleep 0.7
+  done
+  rm "${tmp}/Store/Index.plist"
+  rmdir "${tmp}/Store"
+  wait "${watcher}"
+)
+[[ ${events} == $'--changed\n--changed' ]] || exit 1
 magick -size 1440x900 xc:black -fill white -draw 'rectangle 0,0 719,59' "${tmp}/left.png"
 magick -size 1440x900 xc:white -fill black -draw 'rectangle 0,0 719,59' "${tmp}/right.png"
 magick -size 1440x1440 xc:black -fill white -draw 'rectangle 0,270 1439,330' "${tmp}/crop.png"
@@ -38,7 +54,7 @@ chmod +x "${cache}/wallpaper"
 # before Rift can return an active workspace.
 echo dark > "${cache}/applied"
 config=$(startup crop)
-[[ ${config} == *"--set wallpaper drawing=off updates=on update_freq=1 "* ]] || exit 1
+[[ ${config} == *"--set wallpaper drawing=off updates=on update_freq=30 "*"--monitor"* ]] || exit 1
 [[ $(grep -o 'background.color=0x89f8fbff' <<< "${config}" | wc -l) -eq 5 ]] || exit 1
 [[ ${config} == *"--default "*"label.color=0xff101827 "*"--set clock "*"icon.color=0xff192536 "* ]] || exit 1
 [[ $(<"${cache}/applied") == dark ]] || exit 1
@@ -105,7 +121,7 @@ contended=$(
 [[ -z $(render routine missing 104) ]] || exit 1
 # A regular sample one second later confirms the change. A burst of
 # display/space events must not count as the second scheduled reading.
-[[ -z $(render routine dark 110) ]] || exit 1
+[[ -z $(render wallpaper_changed dark 110) ]] || exit 1
 [[ -z $(render space_change dark 110) ]] || exit 1
 bar=$(render routine dark 111 7)
 [[ -z $(render routine dark 112) ]] || exit 1

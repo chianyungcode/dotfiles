@@ -81,8 +81,36 @@ struct Wallpaper {
     }
 }
 
+// macOS replaces Index.plist atomically. Watch its directory so the next
+// replacement still reaches us, and coalesce bursts during a transition.
+func watchStore(_ path: String, owner: pid_t, script: String) -> Never {
+    let fd = open(path, O_EVTONLY | O_CLOEXEC)
+    guard fd >= 0, owner > 1 else { exit(1) }
+    let parent = DispatchSource.makeProcessSource(identifier: owner, eventMask: .exit, queue: .main)
+    parent.setEventHandler { exit(0) }
+    parent.resume()
+    let store = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd,
+        eventMask: [.write, .delete, .rename], queue: .main)
+    let timer = DispatchSource.makeTimerSource(queue: .main)
+    timer.setEventHandler {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: script)
+        task.arguments = ["--changed"]
+        try? task.run()
+    }
+    timer.resume()
+    store.setEventHandler {
+        if !store.data.isDisjoint(with: [.delete, .rename]) { exit(0) }
+        timer.schedule(deadline: .now() + .milliseconds(300))
+    }
+    store.resume()
+    withExtendedLifetime((parent, store, timer)) { dispatchMain() }
+}
+
 let args = CommandLine.arguments
-if args.count == 5, let width = Double(args[3]), let height = Double(args[4]), width > 40, height > 40 {
+if args.count == 5, args[1] == "--watch", let owner = pid_t(args[3]) {
+    watchStore(args[2], owner: owner, script: args[4])
+} else if args.count == 5, let width = Double(args[3]), let height = Double(args[4]), width > 40, height > 40 {
     // Allow a local image and display size for offline tests.
     let image = Wallpaper(url: URL(fileURLWithPath: args[2]), screen: CGSize(width: width, height: height))
     print(image.palettes(cache: URL(fileURLWithPath: args[1])) ?? "fallback fallback")

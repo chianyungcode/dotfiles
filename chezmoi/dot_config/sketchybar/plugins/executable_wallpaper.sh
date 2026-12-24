@@ -12,7 +12,7 @@ exec 9>"${cache}/lock"
 # --update dispatches space_change before forced. Wait for that sample
 # so the forced repaint of newly created items is not lost.
 timeout=0
-if [[ ${1:-} == --initial || ${SENDER:-} == forced ]]; then timeout=2; fi
+if [[ ${1:-} != --monitor || ${SENDER:-} == forced ]]; then timeout=2; fi
 lockf -s -t "${timeout}" 9 || exit 0
 
 # Compile only on first use or when the source changes.
@@ -20,6 +20,16 @@ helper="${cache}/wallpaper"
 if [[ ! -x ${helper} || ${plugin_dir}/wallpaper.swift -nt ${helper} ]]; then
   /usr/bin/swiftc "${plugin_dir}/wallpaper.swift" -o "${helper}.new" &&
     mv -f "${helper}.new" "${helper}" && SENDER=forced
+fi
+
+# The item uses exec, so PPID is SketchyBar. Keep one watcher across reloads.
+if [[ ${1:-} == --monitor && -x ${helper} ]]; then
+  exec 7>"${cache}/watch.lock"
+  if lockf -s -t 0 7; then
+    store="${HOME}/Library/Application Support/com.apple.wallpaper/Store"
+    SENDER=wallpaper_changed "${helper}" --watch "${store}" "${PPID}" "$0" 9>&- </dev/null >/dev/null &
+  fi
+  exec 7>&-
 fi
 
 samples=""
@@ -48,13 +58,28 @@ if [[ ${1:-} == --initial ]]; then
   printf '%s\n' "${palette}"
   exit 0
 fi
+# Confirm only after a change. Release the lock while waiting so another
+# wallpaper or Space change can cancel the candidate.
+confirm_later() {
+  local next
+  case ${1:-} in
+    --monitor|--changed) next=--confirm ;;
+    --confirm) next=--final ;;
+    *) exit 0 ;;
+  esac
+  exec 9>&-
+  sleep 1
+  SENDER=routine exec "$0" "${next}"
+}
 pending="${cache}/pending"
 if [[ ${SENDER:-} == forced ]]; then
-  # Reload recreated the items. Retry next tick if Rift is still starting.
+  # Reload recreated the items. Retry promptly if Rift is still starting.
   : > "${cache}/applied"
 elif [[ -n ${applied} ]]; then
   if [[ ${palette} == "${applied}" ]]; then
     if [[ -s ${pending} ]]; then : > "${pending}"; fi
+    # AppKit can lag behind the write to the wallpaper store.
+    if [[ ${1:-} == --changed ]]; then confirm_later --changed; fi
     exit 0
   fi
   now=$(date +%s)
@@ -62,7 +87,7 @@ elif [[ -n ${applied} ]]; then
   if [[ -s ${pending} ]]; then read -r since candidate < "${pending}"; fi
   if [[ ${candidate} != "${palette}" ]]; then
     printf '%s %s\n' "${now}" "${palette}" > "${pending}"
-    exit 0
+    confirm_later "${1:-}"
   fi
   # Only a scheduled check can confirm a candidate. Display and Space
   # events can arrive back-to-back while macOS is changing the image.
@@ -72,8 +97,11 @@ fi
 # Serialize with space.sh so a switch cannot race the active-number lookup.
 exec 8<"${plugin_dir}/space.sh"
 lockf -s -t 2 8 || exit 0
-active=$(rift-cli query workspaces | jq -er 'first(.[] | select(.is_active) | .name)') || exit 0
-[[ ${active} =~ ^[1-9]$ ]] || exit 0
+active=$(rift-cli query workspaces | jq -er 'first(.[] | select(.is_active) | .name)') || active=""
+if [[ ! ${active} =~ ^[1-9]$ ]]; then
+  exec 8>&-
+  confirm_later "${1:-}"
+fi
 
 # New Rift app items inherit the shared label colors from --default.
 # SketchyBar enables a background when setting its color. Reset all nine
@@ -93,7 +121,7 @@ for item in clock battery volume network media.toggle media.next; do
   args+=(--set "${item}" icon.color="${STATUS_ICON}" label.color="${TEXT_COLOR}"
          label.shadow.color="${SHADOW_COLOR}")
 done
-# Setting shadow.color also turns the shadow on. Keep scrolling titles shadow-free.
+# Setting shadow.color also turns the shadow on. Keep media titles shadow-free.
 args+=(--set media icon.color="${STATUS_ICON}" label.color="${TEXT_COLOR}" label.shadow.drawing=off)
 sketchybar "${args[@]}" || exit 1
 printf '%s\n' "${palette}" > "${cache}/applied"
