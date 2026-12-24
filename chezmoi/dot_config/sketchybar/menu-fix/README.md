@@ -37,7 +37,8 @@ dapat mengembalikan versi bawaan. Versi lokal tidak ikut diperbarui Homebrew.
 ## Membangun ulang
 
 Jalankan `/bin/bash ~/.config/sketchybar/menu-fix/build.sh` di Mac Apple Silicon
-dengan Xcode, jq, dan arsip Homebrew `sketchybar--2.24.1.tar.gz` di cache.
+dengan Xcode dan arsip Homebrew `sketchybar--2.24.1.tar.gz` di cache.
 Skrip memeriksa SHA-256 arsip, menerapkan `892.patch`, menguji perubahan level
-jendela dengan simulasi, lalu membuat executable dan plist khusus komputer ini.
+jendela dengan simulasi, lalu memperbarui executable dan `LICENSE.md`
+(`sketchybar.plist` dikelola oleh chezmoi lewat `sketchybar.plist.tmpl`).
 Jalankan kembali perintah aktivasi untuk memakai hasilnya.

@@ -16,13 +16,4 @@ clang -O2 -Wl,-dead_strip -I. "${out}/../tests/menu-level.c" bin/bar.o \
 codesign --force -s - bin/sketchybar
 codesign --verify --strict bin/sketchybar
 bin/sketchybar --version
-
-# Keep the standard service label, logging, PATH, and launch behavior.
-cp /opt/homebrew/opt/sketchybar/sh.brew.sketchybar.plist sketchybar.plist
-plutil -remove ProgramArguments.0 sketchybar.plist
-plutil -insert ProgramArguments.0 -string "${out}/sketchybar" sketchybar.plist
-plutil -insert EnvironmentVariables.SKETCHYBAR_TOPMOST -string off sketchybar.plist
-plutil -lint sketchybar.plist
-plutil -extract ProgramArguments json -o - sketchybar.plist |
-  jq -e --arg exe "${out}/sketchybar" '. == [$exe]' >/dev/null
-mv bin/sketchybar LICENSE.md sketchybar.plist "${out}/"
+mv bin/sketchybar LICENSE.md "${out}/"
