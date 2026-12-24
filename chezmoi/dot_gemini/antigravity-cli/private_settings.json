@@ -1,0 +1,12 @@
+{
+	"$schema": "https://antigravity.google/schemas/v1/settings.json",
+	"model": "Gemini 4 Neon (Medium)",
+	"notifications": true,
+	"trustedWorkspaces": [
+		"/Users/chianyung/.local/share/chezmoi",
+		"/Users/chianyung/Code/Personal/OpenSource/Horizon",
+		"/Users/chianyung/Code/Personal/Projects/Backend/allweezy-backend",
+		"/Users/chianyung/Code/Personal/Projects/my-kits"
+	],
+	"usageIndicators": ["context", "quota", "reset"]
+}

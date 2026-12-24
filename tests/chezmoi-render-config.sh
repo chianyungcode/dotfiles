@@ -273,7 +273,97 @@ ci_ignore=$(CI=1 chezmoi -S "$source_dir" -c "$server_config_file" \
 	execute-template --override-data-file "$server_data" \
 	--file "$source_dir/.chezmoiignore")
 printf '%s\n' "$ci_ignore" | rg -q '^\.codex$'
+printf '%s\n' "$ci_ignore" | rg -q '^\.gemini$'
+printf '%s\n' "$ci_ignore" | rg -q '^\.gemini/config/mcp_config\.json$'
 printf '%s\n' "$ci_ignore" | rg -q '^\.config/fish/env.d/030-secrets-age.fish$'
+
+workstation_ignore=$(chezmoi -S "$source_dir" -c "$workstation_config_file" \
+	execute-template --override-data-file "$workstation_data" \
+	--file "$source_dir/.chezmoiignore")
+printf '%s\n' "$workstation_ignore" | rg -q '^\.gemini/config/mcp_config\.json$'
+
+linux_graphical_data="$tmp_dir/linux-graphical.json"
+jq '.chezmoi.os = "linux" | .chezmoi.osRelease = {"id": "ubuntu"}' "$workstation_data" >"$linux_graphical_data"
+linux_graphical_ignore=$(chezmoi -S "$source_dir" -c "$workstation_config_file" \
+	execute-template --override-data-file "$linux_graphical_data" \
+	--file "$source_dir/.chezmoiignore")
+for macos_only_target in '.config/riftborders' '.config/sketchybar'; do
+	printf '%s\n' "$linux_graphical_ignore" | rg -Fxq "$macos_only_target" || {
+		printf 'linux graphical .chezmoiignore is missing %s\n' "$macos_only_target" >&2
+		exit 1
+	}
+done
+
+server_mac_data="$tmp_dir/server-mac.json"
+jq '.chezmoi.os = "darwin"' "$server_data" >"$server_mac_data"
+server_mac_ignore=$(chezmoi -S "$source_dir" -c "$server_config_file" \
+	execute-template --override-data-file "$server_mac_data" \
+	--file "$source_dir/.chezmoiignore")
+for gui_target in '.config/riftborders' '.config/sketchybar'; do
+	printf '%s\n' "$server_mac_ignore" | rg -Fxq "$gui_target" || {
+		printf 'headless mac .chezmoiignore is missing %s\n' "$gui_target" >&2
+		exit 1
+	}
+done
+
+mcp_fake_bin="$tmp_dir/mcp-fake-bin"
+mkdir -p "$mcp_fake_bin"
+cat >"$mcp_fake_bin/op" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${1:-}" == "--version" ]]; then
+	printf '2.30.0\n'
+elif [[ "${1:-}" == "signin" && "${2:-}" == "--raw" ]]; then
+	printf 'test-session\n'
+elif [[ "${1:-}" == "read" ]] ||
+	[[ "${1:-}" == "--session" && "${3:-}" == "read" ]]; then
+	printf 'stub-token\n'
+else
+	exit 64
+fi
+STUB
+chmod +x "$mcp_fake_bin/op"
+mcp_data="$tmp_dir/mcp.json"
+jq '.secrets.provider = "onepassword"' "$workstation_data" >"$mcp_data"
+mcp_config="$tmp_dir/mcp_config.json"
+PATH="$mcp_fake_bin:$PATH" chezmoi -S "$source_dir" -c "$workstation_config_file" \
+	execute-template --override-data-file "$mcp_data" \
+	--file "$source_dir/dot_gemini/config/private_mcp_config.json.tmpl" >"$mcp_config"
+jq -e '
+	.mcpServers.capacities == {"serverUrl": "https://api.capacities.io/mcp"}
+	and .mcpServers.linear == {"serverUrl": "https://mcp.linear.app/mcp"}
+	and .mcpServers.deepwiki == {"serverUrl": "https://mcp.deepwiki.com/mcp", "disabled": true}
+	and .mcpServers.context7.headers.Authorization == "Bearer stub-token"
+	and .mcpServers.exa.headers.Authorization == "Bearer stub-token"
+	and .mcpServers.ticktick.headers.Authorization == "Bearer stub-token"
+	and .mcpServers.tavily.headers.Authorization == "Bearer stub-token"
+	and .mcpServers.tavily.disabled == true
+' "$mcp_config" >/dev/null
+
+jq -e '
+	.model == "Gemini 4 Neon (Medium)"
+	and .notifications == true
+	and .usageIndicators == ["context", "quota", "reset"]
+	and (.trustedWorkspaces | index("/Users/chianyung/.local/share/chezmoi") != null)
+' "$source_dir/dot_gemini/antigravity-cli/private_settings.json" >/dev/null
+
+zed_settings=$(chezmoi -S "$source_dir" -c "$workstation_config_file" \
+	execute-template --override-data-file "$workstation_data" \
+	--file "$source_dir/dot_config/zed/private_settings.json.tmpl")
+printf '%s\n' "$zed_settings" | rg -Fq '"Antigravity":'
+printf '%s\n' "$zed_settings" | rg -Fq '"command": "agy"'
+
+sketchybar_plist_data="$tmp_dir/sketchybar-plist.json"
+jq '.chezmoi.homeDir = "/Users/example"' "$tmp_dir/mac-workstation.json" >"$sketchybar_plist_data"
+sketchybar_plist=$(chezmoi -S "$source_dir" -c "$workstation_config_file" \
+	execute-template --override-data-file "$sketchybar_plist_data" \
+	--file "$source_dir/dot_config/sketchybar/menu-fix/sketchybar.plist.tmpl")
+printf '%s\n' "$sketchybar_plist" | rg -Fq '<string>/Users/example/.config/sketchybar/menu-fix/sketchybar</string>'
+if printf '%s\n' "$sketchybar_plist" | rg -q 'chianyung'; then
+	printf 'sketchybar.plist.tmpl unexpectedly contains hardcoded username\n' >&2
+	exit 1
+fi
 
 server_git=$(chezmoi -S "$source_dir" -c "$server_config_file" \
 	execute-template --override-data-file "$server_data" \
